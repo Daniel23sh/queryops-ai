@@ -23,14 +23,14 @@ from app.query_engine.domain_pack_loader import load_it_operations_domain_pack
 from app.query_engine.provider_config import installed_runtime_versions
 from app.query_engine.semantic_catalog import MAX_SEMANTIC_PROJECTION_BYTES, build_semantic_catalog_projection
 from app.query_engine.semantic_grounding import _validate_projection_concept_dependency_closure
+from scripts.historical_catalog import ORIGINAL_CATALOG_PATH, load_historical_domain_pack
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "docs/audits/w6a"
-OUTPUT = ROOT / "docs/audits/2026-11-01-candidate-availability-results.json"
 BASELINE = "722e6a092b53dd58b7f9779393273ed13cc70c33"
 W6A = "b1f03a4790c7569f7da0ef8d9be57ddd6da023c5"
 CORPUS_SHA256 = "203afe0e190bbcf4d569a596697a414c552496efae967577613ae51c5f9253e9"
-CATALOG_HASH = "918df0c63288b7ed7ce700f8442c82bc1ffa3f51e1f4eaa63fd66012af82adb4"
+CURRENT_CATALOG_HASH = "10c647c5ebde58631eb92bb40f637831eb443b4292d659879e7c3f4dc8eb64c1"
 KINDS = ("entities", "concepts", "metrics", "rules", "relationships")
 ATTRS = {kind: "composition_rules" if kind == "rules" else kind for kind in KINDS}
 
@@ -124,7 +124,16 @@ def measure_current() -> dict[str, Any]:
     cases = load_corpus()
     helpers = runpy.run_path(str(HERE / "candidate_probe.py"), run_name="frozen_w6a_helpers")
     catalog = load_it_operations_domain_pack().semantic_catalog
-    assert catalog.digest == CATALOG_HASH
+    assert catalog.digest == CURRENT_CATALOG_HASH
+    # Project the frozen assertion vocabulary onto the active catalog for this check only.
+    for case in cases:
+        for key in ("expected", "forbidden", "forbidden_lexical"):
+            concepts = case.get(key, {}).get("concepts")
+            if concepts is not None:
+                case[key]["concepts"] = [
+                    "non_compliant_status" if item == "non_compliant_device" else item
+                    for item in concepts
+                ]
     contexts = {mode: helpers["schema_fixture"](mode) for mode in sorted({case["context"] for case in cases})}
     rows, results = [], []
     for case in cases:
@@ -167,13 +176,15 @@ def build_report() -> dict[str, Any]:
     historical_rows = {row["id"]: row for row in json.loads((HERE / "candidate-results.json").read_text())["results"]}
     shared_paths = (
         "backend/app/query_engine/semantic_catalog.py", "backend/app/query_engine/schema_context.py",
-        "backend/app/query_engine/semantic_catalog_loader.py",
-        "backend/app/domains/it_operations/domain_pack/semantic_catalog.yaml",
     )
     for path in shared_paths:
         assert (ROOT / path).read_bytes() == git("show", f"{BASELINE}:{path}"), path
-    catalog = load_it_operations_domain_pack().semantic_catalog
-    assert catalog.digest == CATALOG_HASH
+    original_path = "backend/app/domains/it_operations/domain_pack/semantic_catalog.yaml"
+    assert ORIGINAL_CATALOG_PATH.read_bytes() == git("show", f"{BASELINE}:{original_path}")
+    # Both sides use the same parsed catalog, verified against its frozen digest.
+    # Record the current parser separately from source shared with the historical grounder.
+    historical_pack = load_historical_domain_pack()
+    catalog = historical_pack.semantic_catalog
     contexts = {mode: helpers["schema_fixture"](mode) for mode in sorted({case["context"] for case in cases})}
     before_rows, after_rows, results = [], [], []
     alternatives: dict[str, list[dict]] = {"authorized_entity_relationship_graph": [], "narrow_catalog_vocabulary": []}
@@ -215,14 +226,20 @@ def build_report() -> dict[str, Any]:
         alternatives["narrow_catalog_vocabulary"].append(observe(case, baseline_builder(vocabulary_catalog, case["question"], schema, user)))
     before_summary, after_summary = summary(cases, before_rows), summary(cases, after_rows)
     assert before_summary["positive_cases_fully_projected"] == 40 and before_summary["legacy_controls_passed"] == 10
-    dataset = load_it_operations_evaluation_v2_set()
+    dataset = load_it_operations_evaluation_v2_set(domain_pack=historical_pack)
     dataset_digest = evaluation_dataset_digest(dataset)
     assert dataset_digest == "6ac164ab6c58c0b008a65afc01cd26aa434fecd3eaa402b5bdad9c89e6f6540f"
+    source_paths = (
+        grounding_path, "backend/app/query_engine/mock_llm_provider.py", *shared_paths,
+        "backend/app/query_engine/semantic_catalog_loader.py", "backend/scripts/historical_catalog.py",
+        ORIGINAL_CATALOG_PATH.relative_to(ROOT).as_posix(),
+        "backend/scripts/probe_candidate_availability.py", "docs/audits/w6a/candidate_probe.py",
+    )
     return {
         "schema_version": 1, "classification": "known_w6a_regression_corpus_not_unseen_holdout_or_model_quality",
         "baseline_source": BASELINE, "w6a_grounding_source": W6A,
         "current_head": git("rev-parse", "HEAD").decode().strip(),
-        "source_identity": {path: digest((ROOT / path).read_bytes()) for path in (grounding_path, "backend/app/query_engine/mock_llm_provider.py", *shared_paths, "backend/scripts/probe_candidate_availability.py", "docs/audits/w6a/candidate_probe.py")},
+        "source_identity": {path: digest((ROOT / path).read_bytes()) for path in source_paths},
         "corpus_sha256": CORPUS_SHA256, "frozen_w6a_artifacts_sha256": frozen_artifacts,
         "catalog": {"id": catalog.id, "version": catalog.version, "hash": catalog.digest},
         "dataset_identity_only": {"id": dataset.dataset_id, "version": dataset.version, "digest": dataset_digest, "cases": len(dataset.cases)},
@@ -260,13 +277,7 @@ def build_report() -> dict[str, Any]:
 
 
 def main() -> None:
-    report = build_report()
-    rows = report.pop("results")
-    encoded = json.dumps(report, indent=2, sort_keys=True)[:-2]
-    encoded += ',\n  "results": [\n'
-    encoded += ",\n".join("    " + json.dumps(row, sort_keys=True, separators=(",", ":")) for row in rows)
-    OUTPUT.write_text(encoded + "\n  ]\n}\n")
-    print(json.dumps({"before": report["before"], "after": report["after"], "output": str(OUTPUT)}, indent=2, sort_keys=True))
+    print(json.dumps(build_report(), indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

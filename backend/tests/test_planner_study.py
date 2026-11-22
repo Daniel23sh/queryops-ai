@@ -12,6 +12,8 @@ from app.query_engine.domain_pack_loader import load_it_operations_domain_pack
 from app.query_engine.llm_provider import PlanGenerationOutcome
 from app.query_engine.plan_generator import PlanGeneratorResult
 from app.query_engine.semantic_catalog import build_semantic_catalog_projection
+from app.query_engine.semantic_plan import SemanticPlanValidationError
+from scripts.historical_catalog import load_historical_domain_pack
 from scripts import planner_study as study
 from scripts.semantic_ownership_fixtures import count, offline_schema
 
@@ -31,7 +33,7 @@ def test_schedule_and_non_v2_fixtures():
     historical = json.loads((study.ROOT / "docs/audits/w6c/heldout-v1.json").read_text())
     frozen.update(normalize(c["question"]) for c in historical["cases"])
     assert frozen.isdisjoint(normalize(c.question) for c in cases)
-    pack = load_it_operations_domain_pack()
+    pack = load_historical_domain_pack()
     grouped = next(case for case in cases if case.id == "grain-type")
     projection = build_semantic_catalog_projection(
         pack.semantic_catalog, grouped.question, offline_schema(pack),
@@ -43,7 +45,7 @@ def test_schedule_and_non_v2_fixtures():
 
 def test_profile_compatibility_and_actual_request_shape(monkeypatch):
     monkeypatch.setattr(httpx, "HTTPTransport", lambda **_: pytest.fail("real transport constructed"))
-    pack = load_it_operations_domain_pack()
+    pack = load_historical_domain_pack()
     schema = offline_schema(pack)
     user = {"scope_type": "department", "scope_reference_resolved": True, "has_global_scope": False}
     case = study.CASES[0]
@@ -62,6 +64,59 @@ def test_profile_compatibility_and_actual_request_shape(monkeypatch):
                                        lambda: observed.append("malformed"))
     assert study.score(None, pack, case, context, malformed) == "provider_invalid"
     assert observed == ["low", "medium", "malformed"]
+
+
+def test_catalog_rename_preserves_frozen_fixtures_and_active_sql(monkeypatch):
+    monkeypatch.setattr(httpx, "HTTPTransport", lambda **_: pytest.fail("real transport constructed"))
+    original = load_historical_domain_pack()
+    active = load_it_operations_domain_pack()
+    assert active.semantic_catalog.digest == "10c647c5ebde58631eb92bb40f637831eb443b4292d659879e7c3f4dc8eb64c1"
+    dataset = load_it_operations_evaluation_v2_set(domain_pack=original)
+    assert len(dataset.cases) == 40
+    assert dataset == load_it_operations_evaluation_v2_set(domain_pack=active)
+    user = {"scope_type": "department", "scope_reference_resolved": True, "has_global_scope": False}
+
+    def context(pack, question):
+        schema = offline_schema(pack)
+        projection = build_semantic_catalog_projection(pack.semantic_catalog, question, schema, user)
+        prompt = study.build_safe_prompt_projection(question, schema, user, projection)
+        return None, schema, user, projection, prompt
+
+    checked_forms = 0
+    for case in study.CASES:
+        old_context = context(original, case.question)
+        new_context = context(active, case.question)
+        for supplied in case.plans:
+            historical = study.checked(supplied, original, old_context)
+            renamed = "non_compliant_device" in supplied.concept_ids
+            current_form = supplied
+            if renamed:
+                current_form = supplied.model_copy(update={"concept_ids": tuple(
+                    "non_compliant_status" if item == "non_compliant_device" else item
+                    for item in supplied.concept_ids
+                )})
+            current = study.checked(current_form, active, new_context)
+            assert study.render_validated_semantic_plan(current, active) == study.render_validated_semantic_plan(historical, original)
+            assert current.plan.distinct == historical.plan.distinct
+            assert current.plan.output_fields == historical.plan.output_fields
+            if case.id == "composition-posture":
+                assert len(current.rule_or_predicate_groups) == 1
+                assert len(current.rule_or_predicate_groups[0]) == 3
+            if renamed:
+                assert not current.rule_or_predicate_groups
+                for plan, accepted in ((current_form, True), (supplied, False)):
+                    result = study.offline_generate(
+                        case, new_context, "low", study.supplied(plan),
+                        study.digest(study.body(new_context[-1], "low")), lambda: None,
+                    )
+                    if accepted:
+                        assert study.checked(result.semantic_plan, active, new_context) == current
+                    else:
+                        with pytest.raises(SemanticPlanValidationError) as error:
+                            study.checked(result.semantic_plan, active, new_context)
+                        assert error.value.reason == "concept_not_candidate"
+            checked_forms += 1
+    assert checked_forms == 12
 
 
 def test_clarification_outcome_and_count_shape():
@@ -160,7 +215,7 @@ def test_terminal_observation_blocks_next_slot(tmp_path):
 @pytest.fixture
 def scoring(monkeypatch):
     """Controlled execution; no database or provider transport is constructed."""
-    pack = load_it_operations_domain_pack()
+    pack = load_historical_domain_pack()
     schema = offline_schema(pack)
     for table in schema["tables"]:
         table["resource"] = {"is_queryable": True}

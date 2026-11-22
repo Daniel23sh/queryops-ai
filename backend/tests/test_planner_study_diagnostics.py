@@ -1,9 +1,9 @@
 """Independent supplied-plan controls, never model outputs or database evidence."""
 import pytest
 
-from app.query_engine.domain_pack_loader import load_it_operations_domain_pack
 from app.query_engine.semantic_catalog import build_semantic_catalog_projection
 from app.query_engine.semantic_plan import SemanticHavingIntent, SemanticOrderIntent, validate_semantic_plan
+from scripts.historical_catalog import load_historical_domain_pack
 from scripts import planner_study as study
 from scripts.planner_study_diagnostics import bounded_diagnostics, compare_plans, result_indices
 from scripts.planner_study_fixtures import CASES, HOST, STATUS
@@ -11,7 +11,7 @@ from scripts.semantic_ownership_fixtures import count, field, offline_schema, pl
 
 
 def checked(value, case=CASES[0]):
-    pack = load_it_operations_domain_pack()
+    pack = load_historical_domain_pack()
     schema = offline_schema(pack)
     projection = build_semantic_catalog_projection(pack.semantic_catalog, case.question, schema, {})
     return validate_semantic_plan(value, domain_pack=pack, projection=projection,
@@ -19,7 +19,7 @@ def checked(value, case=CASES[0]):
 
 
 def compare(actual, expected, case=CASES[0]):
-    return compare_plans(checked(actual, case), checked(expected, case), load_it_operations_domain_pack())
+    return compare_plans(checked(actual, case), checked(expected, case), load_historical_domain_pack())
 
 
 @pytest.mark.parametrize("case", [CASES[0], CASES[1], CASES[3]])
@@ -46,7 +46,7 @@ def test_selected_inner_membership_key_has_equal_group_count_identity():
         count(field("user_group_memberships", "group_id"), distinct=True),)})
     assert compare(bridge, expected, case)["plan_comparison"] == "equivalent"
     assert not study.matching_plan(checked(bridge, case), checked(expected, case))
-    assert result_indices(checked(bridge, case).plan, expected, load_it_operations_domain_pack()) == [0]
+    assert result_indices(checked(bridge, case).plan, expected, load_historical_domain_pack()) == [0]
 
 
 @pytest.mark.parametrize("actual,expected,case,axis", [
@@ -83,7 +83,7 @@ def test_outer_joins_do_not_prove_membership_fk_and_group_pk_equal(join_type):
     actual = expected.model_copy(update={"aggregations": (
         count(field("user_group_memberships", "group_id"), distinct=True),)})
     assert compare(actual, expected, case)["plan_comparison"] == "unestablished"
-    assert result_indices(checked(actual, case).plan, expected, load_it_operations_domain_pack()) is None
+    assert result_indices(checked(actual, case).plan, expected, load_historical_domain_pack()) is None
 
 
 def test_different_selected_graphs_do_not_supply_identity_proof():
@@ -94,7 +94,7 @@ def test_different_selected_graphs_do_not_supply_identity_proof():
         r.model_copy(update={"join_type": "left"}) if r.relationship_id == "user_group_membership_group" else r
         for r in case.plans[0].relationships)})
     assert compare(actual, expected, case)["plan_comparison"] == "unestablished"
-    assert result_indices(checked(actual, case).plan, expected, load_it_operations_domain_pack()) is None
+    assert result_indices(checked(actual, case).plan, expected, load_historical_domain_pack()) is None
 
 
 def test_nullable_count_target_is_not_joined_row_count():
@@ -102,22 +102,22 @@ def test_nullable_count_target_is_not_joined_row_count():
     expected = plan(entity_ids=("devices",), aggregations=(count(),))
     actual = expected.model_copy(update={"aggregations": (count(field("devices", "assigned_user_id")),)})
     assert compare(actual, expected)["plan_comparison"] == "unestablished"
-    assert result_indices(checked(actual).plan, expected, load_it_operations_domain_pack()) is None
+    assert result_indices(checked(actual).plan, expected, load_historical_domain_pack()) is None
 
 
 def test_count_and_count_distinct_identities_do_not_become_comparable_from_scalar_shape():
     case = CASES[3]
     actual = case.plans[0].model_copy(update={"aggregations": (count(),)})
-    assert result_indices(checked(actual, case).plan, case.plans[0], load_it_operations_domain_pack()) is None
+    assert result_indices(checked(actual, case).plan, case.plans[0], load_historical_domain_pack()) is None
 
 
 def test_requested_output_identity_is_required_for_comparison():
     case = CASES[6]
     missing = case.plans[0].model_copy(update={"output_fields": (HOST,)})
     assert compare(missing, case.plans[0], case)["plan_comparison"] == "unestablished"
-    assert result_indices(checked(missing, case).plan, case.plans[0], load_it_operations_domain_pack()) is None
+    assert result_indices(checked(missing, case).plan, case.plans[0], load_historical_domain_pack()) is None
     # The canonical renderer sorts fields; fixture order is restored by identities, not row values.
-    assert result_indices(checked(case.plans[0], case).plan, case.plans[0], load_it_operations_domain_pack()) == [1, 0]
+    assert result_indices(checked(case.plans[0], case).plan, case.plans[0], load_historical_domain_pack()) == [1, 0]
 
 
 def test_extra_grouping_dimension_remains_unresolved():

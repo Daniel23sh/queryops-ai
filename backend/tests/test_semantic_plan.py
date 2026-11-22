@@ -137,7 +137,7 @@ def test_grounded_or_rule_rejects_provider_full_branch_conjunction() -> None:
     plan = _plan(
         entity_ids=("devices",),
         concept_ids=(
-            "antivirus_attention_device", "non_compliant_device", "unencrypted_device",
+            "antivirus_attention_device", "non_compliant_status", "unencrypted_device",
         ),
         composition_rule_ids=("non_compliant_device_posture",),
         aggregations=(_count(),),
@@ -250,7 +250,7 @@ def test_duplicate_ids_and_relationships_fail_closed() -> None:
 
     duplicate_relationship = _plan(
         entity_ids=("devices", "directory_users"),
-        concept_ids=("non_compliant_device", "active_employee"),
+        concept_ids=("non_compliant_status", "active_employee"),
         relationships=(
             _relationship("device_assignee", "left"),
             _relationship("device_assignee", "left"),

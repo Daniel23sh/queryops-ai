@@ -546,7 +546,7 @@ def test_structured_concept_overrides_only_matching_legacy_business_term() -> No
         concept["id"] for concept in prompt["semantic_catalog"]["concepts"]
     } >= {
         "antivirus_attention_device",
-        "non_compliant_device",
+        "non_compliant_status",
         "unencrypted_device",
     }
     assert [

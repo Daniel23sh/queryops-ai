@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.domains.it_operations.models import DirectoryUser, Group, UserGroupMembership
 from scripts import planner_study as study
 from scripts import planner_study_activation as activation
+from scripts.historical_catalog import load_historical_domain_pack
 from scripts.planner_study_fixtures import key
 from scripts.semantic_ownership_fixtures import count, field
 from tests.test_planner_study_activation import KEY, fake_response
@@ -23,7 +24,7 @@ def test_full_guarded_study_and_post_dispatch_database_drift(tmp_path, monkeypat
     monkeypatch.setattr(study, "source", lambda: "a" * 40)
     monkeypatch.setattr(study, "check_source", lambda _: None)
     monkeypatch.setattr(httpx, "HTTPTransport", lambda **_: pytest.fail("external network transport reached"))
-    pack = study.load_it_operations_domain_pack()
+    pack = load_historical_domain_pack()
     study.initialize(engine, owner)
     try:
         # A qualifying group in an unassigned scope must not enter the scalar count.
@@ -93,6 +94,11 @@ def test_full_guarded_study_and_post_dispatch_database_drift(tmp_path, monkeypat
             requests.append(request)
             return httpx.Response(200, json=fake_response(study.supplied(next(iter(study.CASES[index].plans), None))))
 
+        with pytest.raises(study.StudyStop, match="study_identity_changed"):
+            study.live(engine, owner, manifest)
+        assert not activation.CLAIM.exists()
+        # Exercise the consumed protocol's transport guards in their original catalog context.
+        monkeypatch.setattr(study, "load_it_operations_domain_pack", load_historical_domain_pack)
         with monkeypatch.context() as patch:
             patch.setattr(httpx, "HTTPTransport", lambda **kwargs: httpx.MockTransport(reply))
             assert study.live(engine, owner, manifest)["passes"] == {"low": 16, "medium": 16}

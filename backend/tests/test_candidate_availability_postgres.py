@@ -190,7 +190,7 @@ def test_unused_candidates_never_add_filters_or_joins_under_rls(
     projection = provider.projections[0]
     assert_projection_closed(projection)
     if "computers" not in question:
-        assert "non_compliant_device" in {entry["id"] for entry in projection.concepts}
+        assert "non_compliant_status" in {entry["id"] for entry in projection.concepts}
     prompt = provider.prompts[0]
     assert "it_audit_events" not in {table["name"] for table in prompt["tables"]}
     serialized = json.dumps(prompt)
@@ -340,7 +340,7 @@ def test_column_allowlist_closes_known_values_definitions_and_relationships(
     projection = provider.projections[-1]
     assert_projection_closed(projection)
     assert "device_assignee" not in {item["id"] for item in projection.relationships}
-    assert "non_compliant_device" not in {item["id"] for item in projection.concepts}
+    assert "non_compliant_status" not in {item["id"] for item in projection.concepts}
     entity = next(item for item in projection.entities if item["id"] == "devices")
     assert not restricted & entity["known_values"].keys()
     table = next(item for item in provider.prompts[-1]["tables"] if item["name"] == "devices")

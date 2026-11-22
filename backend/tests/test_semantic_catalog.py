@@ -74,7 +74,7 @@ FREE_QUERY_SEMANTIC_COVERAGE: dict[str, tuple[set[str], set[str]]] = {
     "itops-medium-009": (
         {
             "antivirus_attention_device",
-            "non_compliant_device",
+            "non_compliant_status",
             "outdated_software_install",
             "unencrypted_device",
         },

@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from scripts import w6c_live as live
+from scripts import w6c_v3
+from scripts.historical_catalog import ORIGINAL_CATALOG_DIGEST
 from scripts.w6c_dispatch import DiagnosticStop, digest
 
 
@@ -20,6 +22,15 @@ def test_versioned_selection_preserves_original_bytes_and_oracles():
     assert new["oracle_sql"] == old["oracle_sql"]
     assert [r["join_type"] for r in new["plan"]["relationships"]] == ["left_reverse", "left", "left_reverse"]
     assert old["plan"]["relationships"][0]["join_type"] == "left"
+
+
+@pytest.mark.parametrize("diagnostic", [live, w6c_v3])
+def test_offline_catalog_pin_does_not_bypass_live_identity(diagnostic, monkeypatch):
+    _, _, _, pack = diagnostic.frozen_inputs()
+    assert pack.semantic_catalog.digest == ORIGINAL_CATALOG_DIGEST
+    monkeypatch.setattr(diagnostic, "prepare", lambda *_: pytest.fail("database preflight reached"))
+    with pytest.raises(DiagnosticStop, match="catalog_changed"):
+        diagnostic.execute({}, dry_run=False)
 
 
 @pytest.mark.parametrize("name", ["heldout-v1.json", "fixture.py", "witnesses.py", "freeze.json", "live-experiment-proposal.md"])
@@ -95,10 +106,12 @@ def test_live_cli_has_no_implicit_approval_or_dispatch(tmp_path, monkeypatch):
 
 
 def test_manifest_changes_fail_before_http_client(tmp_path, monkeypatch):
+    _, _, _, pack = live.frozen_inputs()
+    monkeypatch.setattr(live, "load_it_operations_domain_pack", lambda: pack)
     old = {"reference_time": datetime.now(UTC).isoformat(), "fingerprint": "a" * 64}
     monkeypatch.setattr(live, "prepare", lambda _: {**old, "fingerprint": "b" * 64})
     monkeypatch.setattr(live.httpx, "HTTPTransport", lambda **_: pytest.fail("network reached"))
-    with pytest.raises(DiagnosticStop):
+    with pytest.raises(DiagnosticStop, match="preflight_identity_changed"):
         live.execute(old, dry_run=False)
 
 

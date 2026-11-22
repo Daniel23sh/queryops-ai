@@ -692,7 +692,7 @@ def test_validated_posture_rule_preserves_or_and_optional_narrowing(
     )
 
     assert validated.rule_or_concept_groups == ((
-        "antivirus_attention_device", "non_compliant_device", "unencrypted_device",
+        "antivirus_attention_device", "non_compliant_status", "unencrypted_device",
     ),)
     assert {p.column for p in validated.effective_predicates} == (
         {"antivirus_status"} if concept_ids else set()

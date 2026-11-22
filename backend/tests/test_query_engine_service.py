@@ -428,7 +428,7 @@ def test_or_composition_provider_plan_is_validated_before_execution(
     plan = SemanticPlan(
         entity_ids=("devices",),
         concept_ids=(
-            "antivirus_attention_device", "non_compliant_device", "unencrypted_device",
+            "antivirus_attention_device", "non_compliant_status", "unencrypted_device",
         ) if overconstrained else (),
         composition_rule_ids=("non_compliant_device_posture",),
         metric_id=None, distinct=False, literal_filters=(), relationships=(), output_fields=(),

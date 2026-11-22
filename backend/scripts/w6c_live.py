@@ -51,6 +51,7 @@ from app.query_engine.semantic_plan import SemanticPlan, validate_semantic_plan
 from app.query_engine.sql_executor import execute_validated_sql, query_runtime_transaction
 from app.query_engine.sql_renderer import render_validated_semantic_plan
 from app.query_engine.sql_validator import validate_sql
+from scripts.historical_catalog import load_historical_domain_pack
 from scripts.w6c_dispatch import DiagnosticStop, DispatchGuard, digest
 
 
@@ -83,7 +84,7 @@ def source_identity(*, merged: bool = False) -> str:
     return revision
 
 
-def frozen_inputs():
+def frozen_inputs(*, live: bool = False):
     config = json.loads(CONFIG.read_text())
     require(config["schema"] == "queryops-w6c-live-v2" and config["execution_authorized"] is False,
             "diagnostic_contract_invalid")
@@ -106,9 +107,9 @@ def frozen_inputs():
         require(hashlib.sha256(case["question"].encode()).hexdigest() == row["question_sha256"],
                 "question_changed")
         require(case["question"] == case["question"].strip(), "question_normalization_changed")
-    pack = load_it_operations_domain_pack()
+    pack = load_it_operations_domain_pack() if live else load_historical_domain_pack()
     require(pack.semantic_catalog.digest == lock["catalog_digest"], "catalog_changed")
-    require(evaluation_dataset_digest(load_it_operations_evaluation_v2_set()) == lock["dataset_digest"],
+    require(evaluation_dataset_digest(load_it_operations_evaluation_v2_set(domain_pack=pack)) == lock["dataset_digest"],
             "v2_dataset_changed")
     return config, lock, cases, pack
 
@@ -405,9 +406,9 @@ def fake_response(plan):
 def execute(manifest, *, approval=None, dry_run: bool = True):
     # Recompute all inputs, authorization and read-only oracles immediately before
     # constructing any HTTP client. Never trust a caller-supplied manifest alone.
+    config, _, cases, pack = frozen_inputs(live=not dry_run)
     current = prepare(manifest["reference_time"])
     require(current == manifest, "preflight_identity_changed")
-    config, _, cases, pack = frozen_inputs()
     witnesses = witnesses_by_id()
     settings = diagnostic_settings(config, live=not dry_run)
     openai_settings = settings.openai

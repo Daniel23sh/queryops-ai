@@ -51,6 +51,7 @@ from app.query_engine.service import _user_generation_context
 from app.query_engine.sql_executor import execute_validated_sql, query_runtime_transaction
 from app.query_engine.sql_renderer import SemanticSQLRenderError, render_validated_semantic_plan
 from app.query_engine.sql_validator import validate_sql
+from scripts.historical_catalog import load_historical_domain_pack
 from scripts.semantic_ownership_fixtures import count, field
 from scripts.planner_study_fixtures import ACTOR, CASES, DENIED_ACTOR, add_witnesses
 from scripts import planner_study_activation as activation
@@ -581,7 +582,7 @@ def offline_controls(engine, db, pack, manifest):
 
 
 def dry_run(engine, owner, manifest, evidence):
-    pack = load_it_operations_domain_pack()
+    pack = load_historical_domain_pack()
     with Session(engine) as db:
         require(prepare(db, pack, owner) == manifest, "study_identity_changed")
         controls, control_dispatches = offline_controls(engine, db, pack, manifest)
@@ -867,7 +868,7 @@ def main():
                 return 0
             if args.action == "manifest":
                 with Session(engine) as db:
-                    identity = prepare(db, load_it_operations_domain_pack(), owner)
+                    identity = prepare(db, load_historical_domain_pack(), owner)
                 with args.manifest.open("x") as file:
                     file.write(encode(identity) + "\n")
                 return 0

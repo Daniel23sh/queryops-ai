@@ -237,6 +237,13 @@ permit a forward. No diagnostic result qualifies V1 for release.
 
 ## Offline verification
 
+Offline manifests and controls use the original study catalog: the
+[pinned catalog fixture](../../backend/scripts/fixtures/it_operations_semantic_catalog_v3_original.json)
+preserves the meaning of the original concept IDs. Live execution still checks
+the active catalog against the manifest, and the original claim remains consumed.
+The historical W6b availability report uses the same fixture and prints its JSON
+to standard output. The archived report stays in place.
+
 Run `tests/test_planner_study.py` and `tests/test_planner_study_activation.py` on
 macOS with fake transport. Tests use synthetic keys and temporary state, exercise
 all 32 requests, existing `.env` parsing without a Project ID, the explicit CLI

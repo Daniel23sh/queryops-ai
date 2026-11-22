@@ -179,7 +179,8 @@ def test_sequence_failure_never_starts_a_second_question(prepared, monkeypatch, 
 @pytest.mark.parametrize("gate", ["approval", "not_merged", "environment"])
 def test_live_gates_fail_before_constructing_network_transport(prepared, monkeypatch, gate):
     from tests.test_w6c_live import approval_for
-    config, _, _, _ = live.frozen_inputs()
+    config, _, _, pack = live.frozen_inputs()
+    monkeypatch.setattr(live, "load_it_operations_domain_pack", lambda: pack)
     for key, value in {**config["settings"], "LLM_PROVIDER": "openai", "OPENAI_API_KEY": "synthetic"}.items():
         monkeypatch.setenv(key, value)
     approval = approval_for(prepared)

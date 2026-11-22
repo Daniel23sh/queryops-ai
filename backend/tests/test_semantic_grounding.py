@@ -626,7 +626,7 @@ def test_non_compliant_status_is_narrower_than_device_posture() -> None:
     posture = _projection("Show non-compliant devices with outdated software.")
 
     assert status_only.lexical_evidence()["concept_ids"] == [
-        "non_compliant_device",
+        "non_compliant_status",
         "outdated_software_install",
     ]
     assert status_only.lexical_evidence()["rule_ids"] == []

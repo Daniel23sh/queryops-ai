@@ -48,8 +48,8 @@ class V3DispatchGuard(DispatchGuard):
         super().__init__(transport, journal, fingerprint, requests, api_key, before_dispatch)
 
 
-def frozen_inputs():
-    historical, lock, original, pack = v2.frozen_inputs()
+def frozen_inputs(*, live: bool = False):
+    historical, lock, original, pack = v2.frozen_inputs(live=live)
     config = json.loads(CONFIG.read_text())
     expected = {**historical, "schema": "queryops-w6c-live-v3", "max_logical_calls": 6,
                 "max_physical_dispatches": 6,
@@ -212,9 +212,9 @@ def prepare(reference_text: str, *, initialize_database: bool = False):
 def execute(manifest, *, approval=None, dry_run: bool = True):
     # Recompute all inputs, authorization and read-only oracles immediately before
     # constructing any HTTP client. Never trust a caller-supplied manifest alone.
+    config, _, cases, pack = frozen_inputs(live=not dry_run)
     current = prepare(manifest["reference_time"])
     require(current == manifest, "preflight_identity_changed")
-    config, _, cases, pack = frozen_inputs()
     witnesses = witnesses_by_id()
     settings = diagnostic_settings(config, live=not dry_run)
     openai_settings = settings.openai
@@ -238,7 +238,7 @@ def execute(manifest, *, approval=None, dry_run: bool = True):
         require(source_identity() == manifest["source_git_sha"], "source_changed")
         fresh_reference(manifest["reference_time"])
         require(file_hash(CONFIG) == manifest["config_sha256"], "configuration_changed")
-        frozen_inputs()
+        frozen_inputs(live=not dry_run)
         current_settings = diagnostic_settings(config, live=not dry_run)
         require(current_settings.openai is not None and current_settings.openai.api_key == openai_settings.api_key,
                 "credentials_changed")

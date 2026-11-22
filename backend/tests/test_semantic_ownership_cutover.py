@@ -62,7 +62,7 @@ def test_deterministic_protection_is_not_english_authority(fixture):
 
 @pytest.mark.parametrize("question,kind,candidate", [
     ("Count non-compliant devices.", "rule_ids", "non_compliant_device_posture"),
-    ("Count devices with non-compliant status.", "concept_ids", "non_compliant_device"),
+    ("Count devices with non-compliant status.", "concept_ids", "non_compliant_status"),
     ("Count devices and directory users.", "entity_ids", "directory_users"),
 ])
 def test_exact_lexical_context_retention_is_not_plan_obligation(question, kind, candidate):

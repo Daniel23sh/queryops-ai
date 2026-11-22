@@ -185,7 +185,7 @@
       "required_predicates": [{"column": "antivirus_status", "operator": "equals", "value": "missing"}]
     },
     {
-      "id": "non_compliant_device",
+      "id": "non_compliant_status",
       "entity_id": "devices",
       "description": "A managed device whose compliance status is non-compliant.",
       "natural_language_references": ["device with non compliant status", "devices with non compliant status", "non compliant status device", "non compliant status devices"],
@@ -427,7 +427,7 @@
       "description": "A device has non-compliant posture when its compliance status is non-compliant, its antivirus is missing or outdated, or encryption is disabled.",
       "natural_language_references": ["non compliant device", "non compliant devices", "non-compliant device", "non-compliant devices", "non compliant posture", "non-compliant posture"],
       "all_of_concept_ids": [],
-      "or_concept_ids": ["non_compliant_device", "antivirus_attention_device", "unencrypted_device"]
+      "or_concept_ids": ["non_compliant_status", "antivirus_attention_device", "unencrypted_device"]
     },
     {
       "id": "disablement_policy_review",
