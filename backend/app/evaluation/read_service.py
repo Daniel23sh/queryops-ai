@@ -29,7 +29,7 @@ from app.evaluation.evidence import (
 )
 from app.evaluation.loader import load_it_operations_evaluation_v2_set
 from app.evaluation.scoring import SAFE_FAILURE_REASONS
-from app.evaluation.selection import evaluation_dataset_digest
+from app.evaluation.selection import FROZEN_V2_DATASET_DIGEST, evaluation_dataset_digest
 from app.models.product import (
     AppUser,
     DataResource,
@@ -61,6 +61,7 @@ _READABLE_HISTORICAL_V2_DATASET_DIGESTS = frozenset(
     {
         "a2ce20e766ee816a5fef357d8a46ef987ed3ba614f3b273f593bc63ed317e6b0",
         "372a5c203fb86e176f207656846884b8d5df5a1e939501e5ec9a35f65da2fe5e",
+        FROZEN_V2_DATASET_DIGEST,
     }
 )
 

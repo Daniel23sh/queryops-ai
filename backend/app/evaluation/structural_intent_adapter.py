@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.evaluation.contracts import EvaluationAnswerability, EvaluationSemanticContract
+from app.evaluation.contracts import EvaluationAnswerability, EvaluationOutputPolicy, EvaluationSemanticContract
 from app.query_engine.semantic_plan import (
     SemanticAggregationIntent,
     SemanticFieldRef,
@@ -110,7 +110,10 @@ def evaluation_contract_to_structural_requirement(
             row_grain="exact"
             if contract.group_by
             else ("required_subset" if grain_fields else "ignored"),
-            output_fields="required_subset" if contract.output_fields else "ignored",
+            output_fields=(
+                "exact" if contract.output_policy is EvaluationOutputPolicy.EXACT
+                else "required_subset" if contract.output_fields else "ignored"
+            ),
             aggregations="required_subset" if contract.aggregations else "ignored",
             group_by="exact" if contract.group_by else "ignored",
             having="required_subset" if contract.having else "ignored",

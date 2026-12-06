@@ -84,6 +84,34 @@ def extract_evaluation_query_provenance(
         # but not which ORDER BY positions are business-significant.
         ordering_significance_explicit=False,
         inner_key_equalities=_inner_key_equalities(statement, resolver),
+        simple_distinct_sources=_simple_distinct_sources(statement),
+    )
+
+
+def _simple_distinct_sources(statement: exp.Select) -> bool:
+    """Prove a plain DISTINCT with one unambiguous physical source per table."""
+    distinct = statement.args.get("distinct")
+    tables = list(statement.find_all(exp.Table))
+    joins = statement.args.get("joins") or ()
+    return bool(
+        isinstance(distinct, exp.Distinct)
+        and distinct.args.get("on") is None
+        and len(tables) == len({table.name for table in tables})
+        and all(
+            isinstance(table.this, exp.Identifier)
+            and not (table.db or table.catalog or table.args.get("only"))
+            and not (
+                isinstance(alias := table.args.get("alias"), exp.TableAlias)
+                and alias.args.get("columns")
+            )
+            for table in tables
+        )
+        and all(
+            not (join.side or join.method)
+            and join.kind in {"", "INNER"}
+            and isinstance(join.args.get("on"), exp.Expression)
+            for join in joins
+        )
     )
 
 

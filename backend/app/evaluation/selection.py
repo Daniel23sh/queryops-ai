@@ -45,9 +45,10 @@ class CanaryCoverage(str, Enum):
 
 V2_DATASET_ID = "it_operations_v2"
 V2_DATASET_VERSION = "2"
-V2_DATASET_DIGEST = (
+FROZEN_V2_DATASET_DIGEST = (
     "6ac164ab6c58c0b008a65afc01cd26aa434fecd3eaa402b5bdad9c89e6f6540f"
 )
+V2_DATASET_DIGEST = "2291bd049f5709fbf6ab8336000457d12d706f2cf72469b95fac452bbdf2708c"
 CANARY_SUITE_ID = "it_operations_v2_stability_canary"
 CANARY_SUITE_VERSION = "1"
 CANARY_CASE_IDS = (
@@ -151,7 +152,7 @@ def select_evaluation_suite(
         if (
             evaluation_set.dataset_id != V2_DATASET_ID
             or evaluation_set.version != V2_DATASET_VERSION
-            or dataset_digest != V2_DATASET_DIGEST
+            or dataset_digest not in {V2_DATASET_DIGEST, FROZEN_V2_DATASET_DIGEST}
         ):
             raise EvaluationSelectionError(
                 "Canary suite requires the frozen Evaluation V2 dataset"
@@ -194,8 +195,11 @@ def select_evaluation_suite(
 def evaluation_dataset_digest(evaluation_set: EvaluationSet) -> str:
     document = asdict(evaluation_set)
     for case in document["cases"]:
-        if case.get("semantic_contract") is None:
+        contract = case.get("semantic_contract")
+        if contract is None:
             case.pop("semantic_contract", None)
+        elif contract["output_policy"] is None:
+            contract.pop("output_policy")
     canonical = json.dumps(
         document,
         default=_json_default,

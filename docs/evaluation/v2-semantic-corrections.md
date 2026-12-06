@@ -103,3 +103,27 @@ in this document remain historical identities and cannot qualify the new policy.
   `m9-pr11-implementation-report.md`, `v1-readiness-report.md`,
   `docs/development/semantic-ownership-migration.md`, and
   `docs/history/development-history.md`.
+
+## DISTINCT detail output policy
+
+The version 1
+[output policy](../../backend/app/domains/it_operations/domain_pack/evaluation_output_policy_v1.json)
+is checked against the frozen V2 dataset digest before use. It declares
+`dependent_extras` for medium-009, hard-001 and hard-002. Their reference
+outputs and required identities remain binding. The evaluator can compare extra
+authorized direct columns for unordered, population-wide DISTINCT detail when
+validated SQL provenance and a non-null unique key prove the same row grain.
+The actual result must still match the expected membership and multiplicity
+under the existing semantic and bounded-result checks. Explicit `exact` policies
+require the reference outputs without extras. Omitted policies keep the existing
+comparison behavior.
+
+| Identity | Frozen historical revision | Current revision |
+| --- | --- | --- |
+| V2 dataset | `6ac164ab6c58c0b008a65afc01cd26aa434fecd3eaa402b5bdad9c89e6f6540f` | `2291bd049f5709fbf6ab8336000457d12d706f2cf72469b95fac452bbdf2708c` |
+| Canary | `83dadd97b819003e9e6aa20b4487affc8a3c926cd7ca3d2672c85225b4ae3fc2` | `6e75cc94675b0f8bc67e558e3177f9fba4bc8e4655953af144642ecbc12f612a` |
+| Full suite | `3e0557fa12cd224ba181cfaad062d63fb04646b9b999c7697d19e706af3c4fd5` | `30ebddc60f1620c7c7953b22cdb245a36900eec10bcef1545f5b2b54206230a0` |
+
+Dataset and suite versions and memberships stay fixed. Historical loads and
+stored evidence retain the original identities. The updated source and dataset
+digest require fresh qualification evidence under the existing release policy.

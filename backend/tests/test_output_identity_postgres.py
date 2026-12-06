@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -250,3 +250,69 @@ def test_generated_labels_match_cursor_and_provenance_after_pg_normalization(
     ] == result.columns
     assert set(result.rows[0]) == set(result.columns)
     assert len(set(result.rows[0].values())) == 1
+
+
+def test_distinct_display_field_and_child_grain_execute_under_rls(identity_engine):
+    from app.domains.it_operations.models import SoftwareInstall
+    from app.evaluation.contracts import EvaluationOutputPolicy
+
+    pack = load_it_operations_domain_pack()
+    case = load_it_operations_evaluation_v2_set().cases_by_id["itops-medium-009"]
+    assert case.semantic_contract.output_policy is EvaluationOutputPolicy.DEPENDENT_EXTRAS
+    with Session(identity_engine) as db:
+        actor = resolve_evaluation_identity(db, case)
+        owned = actor.access_context.default_scope.department_id
+        assert owned is not None
+        other = db.scalar(select(Department.id).where(Department.id != owned))
+        assert other is not None
+        devices = [
+            Device(
+                hostname=name, department_id=department, compliance_status="compliant",
+                os="Synthetic", os_version="1", device_type="laptop",
+                antivirus_status="outdated",
+            )
+            for name, department in (
+                ("distinct-output-visible", owned), ("distinct-output-hidden", other)
+            )
+        ]
+        db.add_all(devices)
+        db.flush()
+        visible, hidden = (device.id for device in devices)
+        for device in devices:
+            db.add_all([
+                SoftwareInstall(
+                    device_id=device.id, department_id=device.department_id, software_name=name,
+                    installed_at=datetime.now(UTC), is_outdated=True,
+                )
+                for name in ("Synthetic editor", "Synthetic browser")
+            ])
+        db.commit()
+        case = replace(
+            case, baseline_sql=case.baseline_sql.replace(
+                " ORDER BY",
+                " AND d.hostname IN ('distinct-output-visible', 'distinct-output-hidden') ORDER BY",
+            )
+        )
+        wide_sql = case.baseline_sql.replace("SELECT DISTINCT d.id", "SELECT DISTINCT d.id, d.hostname")
+        split_sql = case.baseline_sql.replace("SELECT DISTINCT d.id", "SELECT DISTINCT d.id, si.id AS install_id")
+        schema = build_schema_context(db, actor.access_context)
+        with query_runtime_transaction(
+            identity_engine, actor.access_context, isolation_level="repeatable_read", timezone_name="UTC",
+        ) as runtime:
+            baseline = execute_evaluation_baseline(
+                db, actor.access_context, case, pack,
+                executor=lambda _, access, validated, *, options=None: (
+                    execute_validated_sql(runtime, access, validated, options=options)
+                ),
+            )
+            for sql, expected_count, expected_pass in ((wide_sql, 1, True), (split_sql, 2, False)):
+                validation = validate_sql(sql, schema)
+                assert validation.valid
+                actual = execute_validated_sql(runtime, actor.access_context, validation)
+                assert actual.status == "succeeded"
+                assert actual.execution_metadata["transaction_read_only"] == "on"
+                assert actual.execution_metadata["runtime_role"] == "queryops_query_runtime"
+                assert actual.row_count == expected_count
+                assert {str(row["id"]) for row in actual.rows} == {str(visible)}
+                assert all(str(row["id"]) != str(hidden) for row in actual.rows)
+                assert compare(case, validation.sanitized_sql, baseline.rows, actual.rows).passed is expected_pass

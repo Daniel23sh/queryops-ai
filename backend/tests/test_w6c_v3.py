@@ -306,3 +306,10 @@ def test_state_comes_from_os_account_not_environment_home(monkeypatch):
     monkeypatch.setenv("HOME", "/untrusted-home")
     expected = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local/state/queryops/w6c-live-v3"
     assert v3.STATE == expected
+
+
+@pytest.mark.parametrize("read_inputs", [v3.v2.frozen_inputs, v3.frozen_inputs])
+def test_historical_dataset_is_for_offline_controls_only(read_inputs):
+    read_inputs()
+    with pytest.raises(DiagnosticStop, match="v2_dataset_changed"):
+        read_inputs(live=True)

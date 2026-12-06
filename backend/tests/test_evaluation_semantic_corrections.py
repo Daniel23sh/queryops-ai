@@ -7,6 +7,8 @@ import pytest
 
 from app.evaluation.contracts import (
     ActualOutcome,
+    ComparisonMode,
+    EvaluationOutputPolicy,
     DeliveryCompleteness,
     EvaluationSemanticField,
     ProvenanceAuthorizationEvidence,
@@ -15,7 +17,7 @@ from app.evaluation.evidence import (
     EvaluationComparisonEvidence,
     EvaluationEvidenceSide,
 )
-from app.evaluation.loader import load_it_operations_evaluation_v2_set
+from app.evaluation.loader import load_frozen_evaluation_v2_set, load_it_operations_evaluation_v2_set
 from app.evaluation.identity import IdentityProof
 from app.evaluation.provenance import build_evaluation_comparison_provenance
 from app.evaluation.scoring import (
@@ -351,3 +353,141 @@ def test_explicit_output_requirement_is_not_replaced_by_another_unique_key():
     assert not compare(
         case, sql.replace("departments.id, ", "", 1), expected, [dict(user_count=2)]
     ).passed
+
+def test_distinct_same_row_display_field_requires_trusted_output_policy() -> None:
+    case = load_it_operations_evaluation_v2_set().cases_by_id["itops-medium-009"]
+    strict = load_frozen_evaluation_v2_set().cases_by_id[case.id]
+    exact = replace(
+        case, semantic_contract=replace(case.semantic_contract, output_policy=EvaluationOutputPolicy.EXACT)
+    )
+    wide = case.baseline_sql.replace("SELECT DISTINCT d.id", "SELECT DISTINCT d.id, d.hostname")
+    narrow_rows = [{"id": "d1"}, {"id": "d2"}]
+    wide_rows = [{"id": "d1", "hostname": "alpha"}, {"id": "d2", "hostname": "beta"}]
+    assert compare(case, wide, narrow_rows, wide_rows).passed
+    assert not compare(case, wide, narrow_rows, wide_rows, verified=False).passed
+    for restricted_case in (strict, exact, replace(case, comparison_mode=ComparisonMode.ORDERED_ROWS)):
+        assert not compare(restricted_case, wide, narrow_rows, wide_rows).passed
+        assert compare(restricted_case, case.baseline_sql, narrow_rows, narrow_rows).passed
+    assert not compare(case, wide, narrow_rows, [wide_rows[0], {**wide_rows[1], "id": "d3"}]).passed
+
+
+@pytest.mark.parametrize(("projection", "row", "sql_change"), [
+    ("d.hostname", {"hostname": "alpha"}, None),
+    ("d.id, d.id AS duplicate", {"id": "d1", "duplicate": "d1"}, None),
+    ("d.id, si.id AS install_id", {"id": "d1", "install_id": 1}, None),
+    ("d.id, d.hostname", {"id": "d1", "hostname": "alpha"}, (" JOIN ", " LEFT JOIN ")),
+    ("d.id, d.hostname", {"id": "d1", "hostname": "alpha"}, ("DISTINCT ", "DISTINCT ON (d.id) ")),
+    ("d.id, d.hostname", {"id": "d1", "hostname": "alpha"}, ("DISTINCT ", "")),
+    ("d.id, d.hostname", {"id": "d1", "hostname": "alpha"}, ("devices d", "devices d(hostname, id)")),
+    ("d.id, COUNT(si.id) AS n", {"id": "d1", "n": 1}, ("ORDER BY", "GROUP BY d.id ORDER BY")),
+])
+def test_distinct_projection_cannot_pass_on_coincident_matching_membership(projection, row, sql_change):
+    case = load_it_operations_evaluation_v2_set().cases_by_id["itops-medium-009"]
+    actual = case.baseline_sql.replace("SELECT DISTINCT d.id", "SELECT DISTINCT " + projection)
+    if sql_change:
+        actual = actual.replace(*sql_change)
+    assert not compare(case, actual, [{"id": "d1"}], [row]).passed
+
+
+@pytest.mark.parametrize(("case_id", "extra", "row"), [
+    ("itops-hard-001", "du.full_name AS full_name", {"user_id": "u1", "assignment_id": "a1", "full_name": "Alpha"}),
+    ("itops-hard-002", "d.hostname AS hostname", {"user_id": "u1", "device_id": "d1", "hostname": "Alpha"}),
+])
+def test_dependent_fields_preserve_existing_composite_result_identity(case_id, extra, row):
+    case = load_it_operations_evaluation_v2_set().cases_by_id[case_id]
+    before, after = case.baseline_sql.split(" FROM ", 1)
+    actual_sql = f"{before}, {extra} FROM {after}"
+    baseline_row = {key:value for key,value in row.items() if key != extra.rsplit(" ", 1)[-1]}
+    assert compare(case, actual_sql, [baseline_row], [row]).passed
+
+
+def test_matching_samples_cannot_prove_unconstrained_key_is_unique():
+    case = load_it_operations_evaluation_v2_set().cases_by_id["itops-medium-009"]
+    field = EvaluationSemanticField("devices", "device_type")
+    case = replace(
+        case,
+        baseline_sql=case.baseline_sql.replace("d.id", "d.device_type").replace(
+            "si.device_id = d.device_type", "si.device_id = d.id"
+        ),
+        semantic_contract=replace(case.semantic_contract, output_fields=(field,), grain_fields=(field,)),
+    )
+    wider = case.baseline_sql.replace("SELECT DISTINCT d.device_type", "SELECT DISTINCT d.device_type, d.hostname")
+    assert not compare(case, wider, [{"device_type": "laptop"}], [{"device_type": "laptop", "hostname": "Alpha"}]).passed
+
+
+def test_reference_projection_must_preserve_declared_distinct_grain():
+    case = load_it_operations_evaluation_v2_set().cases_by_id["itops-medium-009"]
+    case = replace(
+        case, baseline_sql=case.baseline_sql.replace("SELECT DISTINCT d.id", "SELECT DISTINCT d.id, si.id AS install_id")
+    )
+    wide = case.baseline_sql.replace("si.id AS install_id", "si.id AS install_id, si.software_name")
+    row = {"id": "d1", "install_id": "i1"}
+    assert not compare(case, wide, [row], [{**row, "software_name": "Editor"}]).passed
+
+
+def test_exact_policy_applies_when_unordered_rows_would_allow_an_extra():
+    original = load_frozen_evaluation_v2_set().cases_by_id["itops-medium-009"]
+    case = replace(original, baseline_sql="SELECT devices.id FROM devices")
+    exact = replace(
+        case, semantic_contract=replace(case.semantic_contract, output_policy=EvaluationOutputPolicy.EXACT)
+    )
+    wide = "SELECT devices.id, devices.hostname FROM devices"
+    expected = [{"id": "d1"}]
+    actual = [{"id": "d1", "hostname": "alpha"}]
+    assert compare(case, wide, expected, actual).result_correct is True
+    assert compare(exact, wide, expected, actual).result_correct is False
+    dependent = replace(
+        case,
+        semantic_contract=replace(case.semantic_contract, output_policy=EvaluationOutputPolicy.DEPENDENT_EXTRAS),
+    )
+    assert compare(dependent, wide, expected, actual).result_correct is False
+
+
+def test_dependent_output_still_requires_compatible_delivery_and_complete_proof():
+    case = load_it_operations_evaluation_v2_set().cases_by_id["itops-medium-009"]
+    wide = case.baseline_sql.replace("SELECT DISTINCT d.id", "SELECT DISTINCT d.id, d.hostname")
+    expected_rows = ({"id": "d1"}, {"id": "d2"})
+    actual_rows = ({"id": "d1", "hostname": "Alpha"}, {"id": "d2", "hostname": "Beta"})
+    complete = DeliveryCompleteness.COMPLETE
+    limited = DeliveryCompleteness.SAFETY_LIMITED
+    expected = EvaluationEvidenceSide(expected_rows, True, None, complete, exhausted=True)
+    actual = EvaluationEvidenceSide(actual_rows, True, None, complete, exhausted=True)
+    provenance = build_evaluation_comparison_provenance(
+        baseline_sql=case.baseline_sql, final_sql=wide,
+        actual_authorization_evidence=ProvenanceAuthorizationEvidence.FINAL_SQL_VALIDATED,
+    )
+    for delivered, population, result in (
+        (actual_rows[:1], actual, True),
+        (({"id": "d3", "hostname": "Extra"},), actual, False),
+        (actual_rows[:1], replace(
+            actual, rows=actual_rows[:1], complete=False, exhausted=False,
+            limitation_reason="nonsemantic_bound_reached",
+        ), None),
+    ):
+        score = score_evaluation_case(
+            case, actual_outcome=ActualOutcome.SUCCESS, execution_succeeded=True,
+            actual_referenced_tables=case.expected_tables, expected_rows=expected_rows,
+            actual_rows=delivered, provenance=provenance, semantic_contract_passed=True,
+            comparison_evidence=EvaluationComparisonEvidence(expected, population, limited, 1),
+        )
+        assert score.result_correct is result
+
+
+@pytest.mark.parametrize("policy", list(EvaluationOutputPolicy))
+def test_empty_population_without_validated_projection_does_not_pass(policy):
+    original = load_it_operations_evaluation_v2_set().cases_by_id["itops-medium-009"]
+    case = replace(original, semantic_contract=replace(original.semantic_contract, output_policy=policy))
+    complete = DeliveryCompleteness.COMPLETE
+    population = EvaluationEvidenceSide((), True, None, complete, exhausted=True)
+    unverified = build_evaluation_comparison_provenance(
+        baseline_sql=case.baseline_sql, final_sql=case.baseline_sql,
+    )
+    for provenance in (None, unverified):
+        score = score_evaluation_case(
+            case, actual_outcome=ActualOutcome.SUCCESS, execution_succeeded=True,
+            actual_referenced_tables=case.expected_tables,
+            provenance=provenance, semantic_contract_passed=True,
+            comparison_evidence=EvaluationComparisonEvidence(population, population, complete),
+        )
+        assert score.result_correct is None
+        assert score.comparison_limitation_reason == "comparison_proof_unavailable"
