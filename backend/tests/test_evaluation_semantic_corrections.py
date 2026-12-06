@@ -471,3 +471,23 @@ def test_dependent_output_still_requires_compatible_delivery_and_complete_proof(
             comparison_evidence=EvaluationComparisonEvidence(expected, population, limited, 1),
         )
         assert score.result_correct is result
+
+
+@pytest.mark.parametrize("policy", list(EvaluationOutputPolicy))
+def test_empty_population_without_validated_projection_does_not_pass(policy):
+    original = load_it_operations_evaluation_v2_set().cases_by_id["itops-medium-009"]
+    case = replace(original, semantic_contract=replace(original.semantic_contract, output_policy=policy))
+    complete = DeliveryCompleteness.COMPLETE
+    population = EvaluationEvidenceSide((), True, None, complete, exhausted=True)
+    unverified = build_evaluation_comparison_provenance(
+        baseline_sql=case.baseline_sql, final_sql=case.baseline_sql,
+    )
+    for provenance in (None, unverified):
+        score = score_evaluation_case(
+            case, actual_outcome=ActualOutcome.SUCCESS, execution_succeeded=True,
+            actual_referenced_tables=case.expected_tables,
+            provenance=provenance, semantic_contract_passed=True,
+            comparison_evidence=EvaluationComparisonEvidence(population, population, complete),
+        )
+        assert score.result_correct is None
+        assert score.comparison_limitation_reason == "comparison_proof_unavailable"

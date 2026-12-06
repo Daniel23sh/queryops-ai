@@ -639,8 +639,14 @@ def _compare_with_evidence(
         return ComparisonState.INCORRECT, False, "row_count_mismatch", None
     if (
         case.semantic_contract is not None
-        and case.semantic_contract.output_policy is EvaluationOutputPolicy.EXACT
-        and not _has_complete_provenance(provenance)
+        and case.semantic_contract.output_policy is not None
+        and (
+            provenance is None
+            or provenance.expected is None
+            or provenance.actual is None
+            or provenance.expected.authorization_evidence is not ProvenanceAuthorizationEvidence.FROZEN_BASELINE_VALIDATED
+            or provenance.actual.authorization_evidence is not ProvenanceAuthorizationEvidence.FINAL_SQL_VALIDATED
+        )
     ):
         return _unestablished("comparison_proof_unavailable")
     known_population_count = (
@@ -1304,8 +1310,6 @@ def _same_distinct_detail_grain(
         or contract.aggregations or contract.group_by or contract.having or contract.ordering
         or contract.required_metric_id is not None
         or expected.row_grain.source_tables != actual.row_grain.source_tables
-        or expected.authorization_evidence is not ProvenanceAuthorizationEvidence.FROZEN_BASELINE_VALIDATED
-        or actual.authorization_evidence is not ProvenanceAuthorizationEvidence.FINAL_SQL_VALIDATED
         or not all(
             side.simple_distinct_sources
             and side.row_grain.mode == "distinct_output"
