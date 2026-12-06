@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "dataset_digest": "6ac164ab6c58c0b008a65afc01cd26aa434fecd3eaa402b5bdad9c89e6f6540f",
+  "cases": {
+    "itops-hard-001": "dependent_extras",
+    "itops-hard-002": "dependent_extras",
+    "itops-medium-009": "dependent_extras"
+  }
+}

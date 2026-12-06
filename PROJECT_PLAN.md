@@ -36,12 +36,13 @@ unchanged.
 
 ## Next Approved Work
 
-Add the smallest justified [diagnostic observation and comparison controls](docs/development/planner-diagnostic-observability.md),
-reusing the existing scorer/ledger without changing production interpretation,
-strict scores or historical evidence. Require independent correctness and
-necessity reviews, offline/fake-provider and disposable PostgreSQL evidence, and
-all six CI gates. Stop at one focused Draft PR; do not merge. No real provider
-request, study replay, guidance change or qualification run is authorized.
+Validate the evaluator-only [V2 output policy correction](docs/evaluation/v2-semantic-corrections.md#distinct-detail-output-policy)
+in one focused Draft PR. Require independent reviews, disposable PostgreSQL
+and all six deterministic CI gates before requesting merge approval.
+
+Keep the M09 catalog rename separate and verify it with the corrected evaluator.
+Hard-006 and security-005 remain independent W9 blockers. No paid model run or
+release qualification is authorized.
 
 ## References
 

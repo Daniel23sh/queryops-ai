@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import re
 import uuid
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
@@ -20,6 +21,7 @@ from app.evaluation.contracts import (
     EvaluationAnswerBoundKind,
     EvaluationCase,
     EvaluationComparisonProvenance,
+    EvaluationOutputPolicy,
     EvaluationOutputProvenance,
     EvaluationQueryProvenance,
     ExpectedOutcome,
@@ -171,9 +173,13 @@ def score_evaluation_semantic_contract(
     expected_outputs = {
         (item.entity_id, item.column) for item in contract.output_fields
     }
-    outputs_correct = {proof.field(f) for f in expected_outputs} <= {
-        proof.field(f) for f in plan.output_fields
-    }
+    required_outputs = {proof.field(f) for f in expected_outputs}
+    actual_outputs = {proof.field(f) for f in plan.output_fields}
+    outputs_correct = (
+        required_outputs == actual_outputs
+        if contract.output_policy is EvaluationOutputPolicy.EXACT
+        else required_outputs <= actual_outputs
+    )
     expected_group_by = {(item.entity_id, item.column) for item in contract.group_by}
     group_by_correct = (
         proof.grain(expected_group_by) == proof.grain(plan.group_by)
@@ -631,6 +637,12 @@ def _compare_with_evidence(
         return ComparisonState.INCORRECT, False, "row_count_mismatch", None
     if actual.complete and expected.comparison_eligible and len(expected.rows) > len(actual.rows):
         return ComparisonState.INCORRECT, False, "row_count_mismatch", None
+    if (
+        case.semantic_contract is not None
+        and case.semantic_contract.output_policy is EvaluationOutputPolicy.EXACT
+        and not _has_complete_provenance(provenance)
+    ):
+        return _unestablished("comparison_proof_unavailable")
     known_population_count = (
         len(actual.rows)
         if actual.complete
@@ -1238,6 +1250,17 @@ def _canonicalize_rows(
     ):
         expected_provenance = _normalize_provenance(expected_provenance)
         actual_provenance = _normalize_provenance(actual_provenance)
+    contract = case.semantic_contract
+    dependent_extension = False
+    if (
+        contract is not None
+        and contract.output_policy is not None
+        and Counter(output.identity for output in expected_provenance.outputs)
+        != Counter(output.identity for output in actual_provenance.outputs)
+    ):
+        dependent_extension = _same_distinct_detail_grain(case, expected_provenance, actual_provenance)
+        if not dependent_extension:
+            raise _ProvenanceComparisonFailure()
     if case.comparison_mode is ComparisonMode.STABLE_KEYS:
         return _canonicalize_stable_keys(
             case,
@@ -1252,7 +1275,10 @@ def _canonicalize_rows(
         ComparisonMode.UNORDERED_ROWS,
     }:
         return None
-    if expected_provenance.row_grain != actual_provenance.row_grain:
+    if (
+        expected_provenance.row_grain != actual_provenance.row_grain
+        and not dependent_extension
+    ):
         raise _ProvenanceComparisonFailure()
     return _canonicalize_tabular_rows(
         case,
@@ -1260,6 +1286,49 @@ def _canonicalize_rows(
         actual_rows,
         expected_provenance,
         actual_provenance,
+    )
+
+
+def _same_distinct_detail_grain(
+    case: EvaluationCase,
+    expected: EvaluationQueryProvenance,
+    actual: EvaluationQueryProvenance,
+) -> bool:
+    contract = case.semantic_contract
+    if (
+        case.comparison_mode is not ComparisonMode.UNORDERED_ROWS
+        or contract is None
+        or contract.output_policy is not EvaluationOutputPolicy.DEPENDENT_EXTRAS
+        or contract.answer_bound.kind is not EvaluationAnswerBoundKind.POPULATION
+        or not contract.grain_fields
+        or contract.aggregations or contract.group_by or contract.having or contract.ordering
+        or contract.required_metric_id is not None
+        or expected.row_grain.source_tables != actual.row_grain.source_tables
+        or expected.authorization_evidence is not ProvenanceAuthorizationEvidence.FROZEN_BASELINE_VALIDATED
+        or actual.authorization_evidence is not ProvenanceAuthorizationEvidence.FINAL_SQL_VALIDATED
+        or not all(
+            side.simple_distinct_sources
+            and side.row_grain.mode == "distinct_output"
+            and all(output.authorized is True for output in side.outputs)
+            and len({output.identity for output in side.outputs}) == len(side.outputs)
+            and all(identity.field is not None for identity in side.row_grain.identities)
+            for side in (expected, actual)
+        )
+    ):
+        return False
+    grain = {(field.entity_id, field.column) for field in contract.grain_fields}
+    required = grain | {(field.entity_id, field.column) for field in contract.output_fields}
+    before, after = (
+        {(item.field.table, item.field.column) for item in side.row_grain.identities if item.field is not None}
+        for side in (expected, actual)
+    )
+    # Use same-row dependencies only. Grain equality cannot substitute required values.
+    proof = IdentityProof()
+    return (
+        required <= before < after
+        and len(before) == len(expected.row_grain.identities)
+        and len(after) == len(actual.row_grain.identities)
+        and proof.grain(grain) == proof.grain(before) == proof.grain(after)
     )
 
 

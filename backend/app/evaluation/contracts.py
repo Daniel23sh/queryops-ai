@@ -59,6 +59,11 @@ class ComparisonMode(str, Enum):
     NONE = "none"
 
 
+class EvaluationOutputPolicy(str, Enum):
+    EXACT = "exact"
+    DEPENDENT_EXTRAS = "dependent_extras"
+
+
 class ComparisonState(str, Enum):
     CORRECT = "correct"
     INCORRECT = "incorrect"
@@ -222,6 +227,7 @@ class EvaluationQueryProvenance:
     row_grain: EvaluationRowGrainProvenance
     authorization_evidence: ProvenanceAuthorizationEvidence
     ordering_significance_explicit: bool = False
+    simple_distinct_sources: bool = False
     inner_key_equalities: tuple[
         tuple[CanonicalFieldIdentity, CanonicalFieldIdentity], ...
     ] = ()
@@ -341,8 +347,11 @@ class EvaluationSemanticContract:
         EvaluationAnswerBoundKind.POPULATION
     )
 
+    output_policy: EvaluationOutputPolicy | None = None
+
     def as_safe_dict(self) -> dict[str, Any]:
         return {
+            **({"output_policy": self.output_policy.value} if self.output_policy is not None else {}),
             "answerability": self.answerability.value,
             "semantic_source": self.semantic_source.value,
             "required_concept_ids": list(self.required_concept_ids),

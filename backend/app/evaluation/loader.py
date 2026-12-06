@@ -4,6 +4,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal, TypeVar, cast
@@ -16,6 +17,7 @@ from app.evaluation.contracts import (
     EvaluationAnswerBoundKind,
     EvaluationCase,
     EvaluationDifficulty,
+    EvaluationOutputPolicy,
     EvaluationSemanticAggregation,
     EvaluationSemanticContract,
     EvaluationSemanticField,
@@ -28,6 +30,7 @@ from app.evaluation.contracts import (
     RequestingRole,
     ScopeMode,
 )
+from app.evaluation.selection import FROZEN_V2_DATASET_DIGEST, evaluation_dataset_digest
 from app.query_engine.domain_pack import DomainPack
 from app.query_engine.domain_pack_loader import (
     IT_OPERATIONS_DOMAIN_PACK_DIR,
@@ -40,6 +43,7 @@ EVALUATION_DATASET_PATH = IT_OPERATIONS_DOMAIN_PACK_DIR / "evaluation_questions.
 EVALUATION_V2_DATASET_PATH = (
     IT_OPERATIONS_DOMAIN_PACK_DIR / "evaluation_questions_v2.yaml"
 )
+EVALUATION_V2_OUTPUT_POLICY_PATH = IT_OPERATIONS_DOMAIN_PACK_DIR / "evaluation_output_policy_v1.json"
 EXPECTED_CASE_COUNT = 40
 EXPECTED_DIFFICULTY_COUNTS = {
     EvaluationDifficulty.EASY: 10,
@@ -155,15 +159,54 @@ def load_it_operations_evaluation_set(
     )
 
 
-def load_it_operations_evaluation_v2_set(
+def load_frozen_evaluation_v2_set(
     *,
     domain_pack: DomainPack | None = None,
 ) -> EvaluationSet:
-    """Load the reviewed V2 suite without changing the historical V1 default."""
+    """Load the original V2 revision used by historical diagnostics."""
     return load_it_operations_evaluation_set(
         EVALUATION_V2_DATASET_PATH,
         domain_pack=domain_pack,
     )
+
+
+def load_it_operations_evaluation_v2_set(
+    *,
+    domain_pack: DomainPack | None = None,
+) -> EvaluationSet:
+    """Load the current reviewed revision of V2."""
+    frozen = load_frozen_evaluation_v2_set(domain_pack=domain_pack)
+    return _apply_output_policies(frozen, EVALUATION_V2_OUTPUT_POLICY_PATH)
+
+
+def _apply_output_policies(frozen: EvaluationSet, path: Path) -> EvaluationSet:
+    try:
+        policy = _mapping(json.loads(path.read_text(encoding="utf-8")), "output policy")
+    except (OSError, ValueError) as exc:
+        raise EvaluationDatasetValidationError("Cannot load V2 output policy") from exc
+    _require_exact_fields(
+        policy, frozenset({"version", "dataset_digest", "cases"}), "output policy"
+    )
+    if (
+        policy["version"] != "1"
+        or policy["dataset_digest"] != FROZEN_V2_DATASET_DIGEST
+        or evaluation_dataset_digest(frozen) != FROZEN_V2_DATASET_DIGEST
+    ):
+        raise EvaluationDatasetValidationError("V2 output policy identity does not match")
+    cases = frozen.cases_by_id
+    for case_id, value in _mapping(policy["cases"], "output policy.cases").items():
+        case = cases.get(case_id)
+        if (
+            case is None
+            or case.semantic_contract is None
+            or case.expected_outcome is not ExpectedOutcome.SUCCESS
+        ):
+            raise EvaluationDatasetValidationError("Output policy requires an answerable V2 case")
+        output_policy = _enum(EvaluationOutputPolicy, value, f"output policy.cases.{case_id}")
+        cases[case_id] = replace(
+            case, semantic_contract=replace(case.semantic_contract, output_policy=output_policy)
+        )
+    return replace(frozen, cases=tuple(cases.values()))
 
 
 def _parse_case(

@@ -17,7 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from app.evaluation.loader import load_it_operations_evaluation_v2_set
+from app.evaluation.loader import load_frozen_evaluation_v2_set
 from app.evaluation.selection import evaluation_dataset_digest
 from app.query_engine.domain_pack_loader import load_it_operations_domain_pack
 from app.query_engine.provider_config import installed_runtime_versions
@@ -215,7 +215,7 @@ def build_report() -> dict[str, Any]:
         alternatives["narrow_catalog_vocabulary"].append(observe(case, baseline_builder(vocabulary_catalog, case["question"], schema, user)))
     before_summary, after_summary = summary(cases, before_rows), summary(cases, after_rows)
     assert before_summary["positive_cases_fully_projected"] == 40 and before_summary["legacy_controls_passed"] == 10
-    dataset = load_it_operations_evaluation_v2_set()
+    dataset = load_frozen_evaluation_v2_set()
     dataset_digest = evaluation_dataset_digest(dataset)
     assert dataset_digest == "6ac164ab6c58c0b008a65afc01cd26aa434fecd3eaa402b5bdad9c89e6f6540f"
     return {

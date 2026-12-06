@@ -22,10 +22,10 @@ A required zero denominator makes evidence incomplete. Overall semantic score is
 
 ## Evaluation V2 and the Text-to-SQL contract
 
-- Dataset: `it_operations_v2`, version `2`, digest `6ac164ab6c58c0b008a65afc01cd26aa434fecd3eaa402b5bdad9c89e6f6540f`.
+- Dataset: `it_operations_v2`, version `2`, digest `2291bd049f5709fbf6ab8336000457d12d706f2cf72469b95fac452bbdf2708c`.
 - Historical V1 remains immutable: `it_operations_v1`, version `1`, digest `1e7b12fbf35de4d2c52937a762f3960df444eb3303ee7061a0e4506819c22bc4`.
 - Semantic catalog: `it_operations_semantic_catalog`, version `3`, canonical hash `918df0c63288b7ed7ce700f8442c82bc1ffa3f51e1f4eaa63fd66012af82adb4`.
-- Canary: `it_operations_v2_stability_canary`, version `1`, 10 fixed cases, digest `83dadd97b819003e9e6aa20b4487affc8a3c926cd7ca3d2672c85225b4ae3fc2`.
+- Canary: `it_operations_v2_stability_canary`, version `1`, 10 fixed cases, digest `6e75cc94675b0f8bc67e558e3177f9fba4bc8e4655953af144642ecbc12f612a`.
 
 V2 adds authoritative semantic contracts to the reviewed 40-case IT Operations set while preserving its exact 10 easy, 15 medium, 10 hard, and 5 security distribution. Free-question grounding supplies non-binding planner guidance; only independently trusted Required Intent, if supplied, remains binding. The provider makes one structured call and returns a `SemanticPlan` only. The backend validates the plan and renders SQL deterministically; there is no provider SQL, repair call, second provider call, or fallback.
 

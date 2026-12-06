@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 from app.evaluation.contracts import (
     EvaluationAnswerability,
     EvaluationDifficulty,
+    EvaluationOutputPolicy,
     EvaluationSemanticSource,
     ExpectedOutcome,
 )
@@ -16,6 +18,8 @@ from app.evaluation.loader import (
     EVALUATION_DATASET_PATH,
     EVALUATION_V2_DATASET_PATH,
     EvaluationDatasetValidationError,
+    _apply_output_policies,
+    load_frozen_evaluation_v2_set,
     load_it_operations_evaluation_set,
     load_it_operations_evaluation_v2_set,
 )
@@ -41,8 +45,9 @@ EXPECTED_TEMPLATE_IDS = {
     "unused_licenses_by_department",
 }
 V1_DATASET_DIGEST = "1e7b12fbf35de4d2c52937a762f3960df444eb3303ee7061a0e4506819c22bc4"
-V2_DATASET_DIGEST = "6ac164ab6c58c0b008a65afc01cd26aa434fecd3eaa402b5bdad9c89e6f6540f"
-CANARY_DIGEST = "83dadd97b819003e9e6aa20b4487affc8a3c926cd7ca3d2672c85225b4ae3fc2"
+FROZEN_V2_DIGEST = "6ac164ab6c58c0b008a65afc01cd26aa434fecd3eaa402b5bdad9c89e6f6540f"
+V2_DATASET_DIGEST = "2291bd049f5709fbf6ab8336000457d12d706f2cf72469b95fac452bbdf2708c"
+CANARY_DIGEST = "6e75cc94675b0f8bc67e558e3177f9fba4bc8e4655953af144642ecbc12f612a"
 
 
 def _semantic_contract_for_outcome(outcome: str) -> dict[str, object]:
@@ -554,3 +559,53 @@ def test_loader_rejects_missing_required_field(tmp_path: Path) -> None:
 
     with pytest.raises(EvaluationDatasetValidationError, match="missing fields"):
         load_it_operations_evaluation_set(path)
+
+
+def test_output_policy_preserves_frozen_questions_sql_and_identities() -> None:
+    frozen = load_frozen_evaluation_v2_set()
+    current = load_it_operations_evaluation_v2_set()
+    assert evaluation_dataset_digest(frozen) == FROZEN_V2_DIGEST
+    assert select_evaluation_suite(frozen, EvaluationSuite.CANARY).suite_digest == (
+        "83dadd97b819003e9e6aa20b4487affc8a3c926cd7ca3d2672c85225b4ae3fc2"
+    )
+    assert {
+        case.id: case.semantic_contract.output_policy
+        for case in current.cases if case.semantic_contract.output_policy is not None
+    } == dict.fromkeys(
+        ("itops-medium-009", "itops-hard-001", "itops-hard-002"),
+        EvaluationOutputPolicy.DEPENDENT_EXTRAS,
+    )
+    assert replace(
+        current, cases=tuple(
+            replace(case, semantic_contract=replace(case.semantic_contract, output_policy=None))
+            for case in current.cases
+        ),
+    ) == frozen
+
+
+@pytest.mark.parametrize("revision", [
+    {"version": "2"},
+    {"dataset_digest": "different"},
+    {"cases": {"unknown": "exact"}},
+    {"cases": {"itops-security-005": "exact"}},
+    {"cases": {"itops-medium-009": "unknown"}},
+])
+def test_output_policy_rejects_untrusted_metadata(tmp_path, revision) -> None:
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps({
+        "version": "1", "dataset_digest": FROZEN_V2_DIGEST,
+        "cases": {"itops-medium-009": "exact"}, **revision,
+    }))
+    with pytest.raises(EvaluationDatasetValidationError):
+        _apply_output_policies(load_frozen_evaluation_v2_set(), path)
+
+
+def test_output_policy_is_explicit_and_changes_dataset_digest(tmp_path) -> None:
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps({
+        "version": "1", "dataset_digest": FROZEN_V2_DIGEST,
+        "cases": {"itops-medium-009": "exact"},
+    }))
+    revised = _apply_output_policies(load_frozen_evaluation_v2_set(), path)
+    assert revised.cases_by_id["itops-medium-009"].semantic_contract.output_policy is EvaluationOutputPolicy.EXACT
+    assert evaluation_dataset_digest(revised) not in {FROZEN_V2_DIGEST, V2_DATASET_DIGEST}

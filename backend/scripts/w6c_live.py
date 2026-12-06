@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from app.auth.access_context import build_user_access_context
 from app.domains.it_operations.seed import seed_database
 from app.evaluation.environment import evaluation_database_fingerprint
-from app.evaluation.loader import load_it_operations_evaluation_v2_set
+from app.evaluation.loader import load_frozen_evaluation_v2_set
 from app.evaluation.selection import evaluation_dataset_digest
 from app.models.product import AppUser
 from app.query_engine.domain_pack_loader import load_it_operations_domain_pack
@@ -108,7 +108,7 @@ def frozen_inputs():
         require(case["question"] == case["question"].strip(), "question_normalization_changed")
     pack = load_it_operations_domain_pack()
     require(pack.semantic_catalog.digest == lock["catalog_digest"], "catalog_changed")
-    require(evaluation_dataset_digest(load_it_operations_evaluation_v2_set()) == lock["dataset_digest"],
+    require(evaluation_dataset_digest(load_frozen_evaluation_v2_set()) == lock["dataset_digest"],
             "v2_dataset_changed")
     return config, lock, cases, pack
 
