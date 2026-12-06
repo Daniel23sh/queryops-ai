@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from app.auth.access_context import build_user_access_context
 from app.domains.it_operations.seed import seed_database
 from app.evaluation.environment import evaluation_database_fingerprint
-from app.evaluation.loader import load_frozen_evaluation_v2_set
+from app.evaluation.loader import load_frozen_evaluation_v2_set, load_it_operations_evaluation_v2_set
 from app.evaluation.selection import evaluation_dataset_digest
 from app.models.product import AppUser
 from app.query_engine.domain_pack_loader import load_it_operations_domain_pack
@@ -83,7 +83,7 @@ def source_identity(*, merged: bool = False) -> str:
     return revision
 
 
-def frozen_inputs():
+def frozen_inputs(*, live: bool = False):
     config = json.loads(CONFIG.read_text())
     require(config["schema"] == "queryops-w6c-live-v2" and config["execution_authorized"] is False,
             "diagnostic_contract_invalid")
@@ -108,7 +108,8 @@ def frozen_inputs():
         require(case["question"] == case["question"].strip(), "question_normalization_changed")
     pack = load_it_operations_domain_pack()
     require(pack.semantic_catalog.digest == lock["catalog_digest"], "catalog_changed")
-    require(evaluation_dataset_digest(load_frozen_evaluation_v2_set()) == lock["dataset_digest"],
+    load_dataset = load_it_operations_evaluation_v2_set if live else load_frozen_evaluation_v2_set
+    require(evaluation_dataset_digest(load_dataset()) == lock["dataset_digest"],
             "v2_dataset_changed")
     return config, lock, cases, pack
 
@@ -407,7 +408,7 @@ def execute(manifest, *, approval=None, dry_run: bool = True):
     # constructing any HTTP client. Never trust a caller-supplied manifest alone.
     current = prepare(manifest["reference_time"])
     require(current == manifest, "preflight_identity_changed")
-    config, _, cases, pack = frozen_inputs()
+    config, _, cases, pack = frozen_inputs(live=not dry_run)
     witnesses = witnesses_by_id()
     settings = diagnostic_settings(config, live=not dry_run)
     openai_settings = settings.openai

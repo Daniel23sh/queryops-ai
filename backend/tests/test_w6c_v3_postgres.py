@@ -134,6 +134,10 @@ def test_second_case_fatal_failure_retains_first_and_never_retries(prepared, mon
 
 @pytest.mark.parametrize("gate", ["approval", "v2_approval", "source", "environment", "manifest"])
 def test_live_rejected_before_journal_or_http_transport(prepared, monkeypatch, gate):
+    # Simulate the original active dataset to exercise the downstream live gate with no network.
+    monkeypatch.setattr(
+        live.v2, "load_it_operations_evaluation_v2_set", live.v2.load_frozen_evaluation_v2_set,
+    )
     for key, value in {**prepared["settings"], "LLM_PROVIDER": "openai", "OPENAI_API_KEY": "synthetic"}.items():
         monkeypatch.setenv(key, value)
     approval = approval_for(prepared)
@@ -224,6 +228,10 @@ def test_safe_semantic_mismatch_continues_and_keeps_independent_measurements(pre
 def test_simulated_live_failure_burns_persistent_budget_across_second_execute(prepared, monkeypatch, tmp_path):
     # Exact approval exists only in memory for a synthetic test. Both journal
     # location and HTTP transport are replaced; no real live state is accessed.
+    # Simulate the original active dataset to exercise the downstream live gate with no network.
+    monkeypatch.setattr(
+        live.v2, "load_it_operations_evaluation_v2_set", live.v2.load_frozen_evaluation_v2_set,
+    )
     for key, value in {**prepared["settings"], "LLM_PROVIDER": "openai", "OPENAI_API_KEY": "synthetic"}.items():
         monkeypatch.setenv(key, value)
     journal = tmp_path / "synthetic-dispatch"
